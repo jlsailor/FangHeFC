@@ -1,0 +1,3 @@
+/dist/
+*.o
+/core/fceumm_libretro.dll

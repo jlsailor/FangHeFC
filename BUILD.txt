@@ -1,0 +1,32 @@
+FangHe FC 0.2.0 — corresponding source
+
+The host and original Star Trail demo are licensed under GNU GPL version 2.
+The embedded FCEUmm/libretro sources retain their original copyright and license
+notices. See core/Copying, core/Authors, core/README.md and individual files.
+Upstream: https://github.com/libretro/libretro-fceumm
+Core revision: fb919fb6fa881aaa6279b765d480220579e5c606
+The core is unmodified and linked into the executable.
+
+Rebuild on Linux with GNU Make, the MinGW-w64 x86_64 C and C++ toolchain,
+and MinGW binutils on PATH. From the extracted source directory run:
+
+    bash build.sh
+
+The output directory defaults to dist/ within the source tree. An optional
+absolute path can be used as the sole argument. On systems where the compiler
+variants have a suffix, set CC and CXX, for example:
+
+    CC=x86_64-w64-mingw32-gcc-posix CXX=x86_64-w64-mingw32-g++-posix bash build.sh
+
+The Windows target uses the Windows system libraries (Win32, GDI, winmm,
+BCrypt and XInput 9.1.0). No redistributable runtime or core DLL is required.
+The frontend uses 32-bit pixel output. NTSC composite filters and HD packs are
+disabled in this build. Save states are private to this frontend.
+
+demo/ contains the ready-to-use ROM, original 6502 assembly, linker map,
+and Python artwork generator. To regenerate the ROM with Python 3 and cc65:
+
+    cd demo
+    python3 art.py
+    ca65 star.s -o star.o
+    ld65 -C nes.cfg star.o -o StarTrail.nes
