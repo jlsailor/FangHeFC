@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "library.h"
 #include <shellapi.h>
 #include <commdlg.h>
 #include <mmsystem.h>
@@ -9,7 +10,8 @@
 
 HINSTANCE appInstance;
 HWND mainWin;
-static HWND openButton, demoButton, priorPopup;
+static HWND priorPopup;
+static bool browsing = true;
 static HMENU bar;
 static NOTIFYICONDATAW tray{};
 static UINT taskbarCreated;
@@ -20,14 +22,13 @@ static RECT normalBounds{};
 static std::vector<HWND> owned;
 static wstring notice, pendingRom;
 static ULONGLONG noticeUntil = 0;
-static HFONT fonts[4]{};
+static HFONT headingFont, statusFont;
 static const wchar_t *windowClass = L"FangHeFC.Main.1";
 static const int ActionBase = 1000, RecentBase = 1100, SlotBase = 1200, TrayShow = 1300;
 static constexpr int SpeedBase = 1400;
 static constexpr int speedPresets[] = {25, 50, 75, 100, 125, 150, 200, 300, 400};
 static constexpr UINT TrayMessage = WM_APP + 3;
-static constexpr COLORREF paper = RGB(245, 243, 234), ink = RGB(29, 40, 48), mutedInk = RGB(82, 92, 93),
-                          accent = RGB(166, 57, 40);
+static constexpr COLORREF paper = RGB(245, 243, 234), ink = RGB(29, 40, 48), mutedInk = RGB(82, 92, 93);
 static double dpiScale = 1.;
 static int dp(int px) {
     return int(std::round(px * dpiScale));
@@ -80,6 +81,10 @@ void menus() {
     };
     auto sep = [](HMENU m) { AppendMenuW(m, MF_SEPARATOR, 0, nullptr); };
     auto file = menu(L"文件");
+    item(file, Library, true, browsing);
+    item(file, ChooseFolder);
+    item(file, Rescan);
+    sep(file);
     item(file, Open);
     item(file, Demo);
     HMENU hist = CreatePopupMenu();
@@ -137,13 +142,7 @@ void menus() {
         DestroyMenu(old);
 }
 static void layout() {
-    RECT r{};
-    GetClientRect(mainWin, &r);
-    int cx = r.right / 2, cy = (r.bottom - dp(36)) / 2;
-    for (auto h : {openButton, demoButton})
-        ShowWindow(h, runningGame ? SW_HIDE : SW_SHOWNA);
-    MoveWindow(openButton, cx - dp(138), cy + dp(91), dp(132), dp(42), TRUE);
-    MoveWindow(demoButton, cx + dp(6), cy + dp(91), dp(132), dp(42), TRUE);
+    arrangeLibrary(browsing, dp(36));
 }
 static void refresh() {
     updateTitle();
@@ -151,15 +150,30 @@ static void refresh() {
     layout();
     InvalidateRect(mainWin, nullptr, FALSE);
 }
-static void openPath(const fs::path &path) {
+void showLibrary(bool show) {
+    browsing = show || !runningGame;
+    silence();
+    clearKeys();
+    refresh();
+    if (browsing)
+        focusLibrary();
+    else
+        SetFocus(mainWin);
+}
+void openPath(const fs::path &path) {
     wstring msg;
     silence();
     clearKeys();
     if (!openGame(path, msg)) {
+        if (!runningGame)
+            browsing = true;
         refresh();
         report(msg);
+        if (browsing)
+            focusLibrary();
         return;
     }
+    browsing = false;
     auto name = path.wstring();
     recent.erase(std::remove(recent.begin(), recent.end(), name), recent.end());
     recent.insert(recent.begin(), name);
@@ -245,8 +259,12 @@ static void hideShow() {
         HWND active = IsWindow(priorPopup) && IsWindowVisible(priorPopup) ? priorPopup : mainWin;
         SetForegroundWindow(active);
         SetActiveWindow(active);
-        if (active == mainWin)
-            SetFocus(mainWin);
+        if (active == mainWin) {
+            if (browsing)
+                focusLibrary();
+            else
+                SetFocus(mainWin);
+        }
         InvalidateRect(mainWin, nullptr, FALSE);
     }
 }
@@ -263,8 +281,19 @@ static void setSpeed(int percent) {
     menus();
     status(L"游戏速度 " + speedName(speedPercent) + (ok ? L"" : L"（设置未能写入）"));
 }
-static void action(int a) {
+void runAction(Action a) {
     switch (a) {
+    case Library:
+        showLibrary(!browsing);
+        break;
+    case ChooseFolder:
+        showLibrary(true);
+        configureLibraryFolder();
+        break;
+    case Rescan:
+        showLibrary(true);
+        scanLibrary();
+        break;
     case Open:
         choose();
         break;
@@ -337,7 +366,10 @@ static void action(int a) {
         break;
     case Keys:
         configure();
-        SetFocus(mainWin);
+        if (browsing)
+            focusLibrary();
+        else
+            SetFocus(mainWin);
         refresh();
         break;
     case Hide:
@@ -348,41 +380,14 @@ static void action(int a) {
         break;
     }
 }
-static void controller(HDC dc, int cx, int cy) {
-    auto tile = [&](int x, int y, int w, int h, COLORREF c) { rect(dc, cx + dp(x), cy + dp(y), dp(w), dp(h), c); };
-    COLORREF dark = RGB(52, 55, 54), red = RGB(169, 62, 46), cream = RGB(224, 215, 183);
-    tile(-113, -36, 226, 65, RGB(213, 207, 189));
-    tile(-116, -43, 226, 65, dark);
-    tile(-113, -40, 220, 59, cream);
-    tile(-108, -35, 210, 48, red);
-    tile(-104, -31, 104, 40, dark);
-    tile(-87, -25, 10, 27, cream);
-    tile(-95, -17, 26, 10, cream);
-    tile(-85, -23, 6, 23, ink);
-    tile(-93, -15, 22, 6, ink);
-    tile(-54, -15, 16, 5, cream);
-    tile(-31, -15, 16, 5, cream);
-    for (int x : {25, 59}) {
-        tile(x, -22, 21, 21, cream);
-        tile(x + 4, -18, 13, 13, dark);
-    }
-    for (int i = 0; i < 4; ++i)
-        tile(9 + 13 * i, -32, 8, 2, cream);
-}
 static void paint(HWND h) {
     PAINTSTRUCT ps{};
     HDC dc = BeginPaint(h, &ps);
     RECT r{};
     GetClientRect(h, &r);
-    int w = r.right, hh = r.bottom, foot = fullscreen && runningGame ? 0 : dp(36), height = hh - foot;
-    if (!runningGame) {
+    int w = r.right, hh = r.bottom, foot = fullscreen && !browsing ? 0 : dp(36), height = hh - foot;
+    if (browsing) {
         rect(dc, 0, 0, w, height, paper);
-        int cx = w / 2, cy = height / 2;
-        controller(dc, cx, cy - dp(77));
-        printText(dc, {0, cy - dp(34), w, cy + dp(25)}, L"方盒 FC", fonts[0], ink,
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        printText(dc, {0, cy + dp(28), w, cy + dp(66)}, L"将 .nes 游戏拖入窗口，或从本机打开", fonts[1], mutedInk,
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     } else {
         int tw = 0, th = 0;
         if (frameW && frameH && height > 0) {
@@ -413,20 +418,21 @@ static void paint(HWND h) {
     if (foot) {
         rect(dc, 0, height, w, foot, RGB(232, 230, 220));
         rect(dc, 0, height, w, dp(1), RGB(211, 209, 197));
-        wstring left = activeNotice ? notice : (runningGame ? (paused ? L"已暂停" : L"运行中") : L"等待打开游戏");
+        wstring left =
+            activeNotice ? notice : (runningGame ? (paused || browsing ? L"已暂停" : L"运行中") : L"等待打开游戏");
         if (runningGame && !activeNotice)
             left += L"    ·    槽 " + std::to_wstring(slot) + (muted ? L"    ·    静音" : L"");
         if (!activeNotice && speedPercent != 100)
             left += L"    ·    " + speedName(speedPercent);
-        printText(dc, {dp(16), height, w / 2, hh}, left, fonts[2], ink);
+        printText(dc, {dp(16), height, w / 2, hh}, left, statusFont, ink);
         printText(dc, {w / 2, height, w - dp(16), hh},
                   hotID ? L"隐藏 / 恢复    " + keyName(bindings.actions[Hide]) : L"请在设置中更换全局快捷键",
-                  fonts[2], mutedInk, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+                  statusFont, mutedInk, DT_RIGHT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     } else if (activeNotice || paused) {
         const wstring msg = activeNotice ? notice : L"已暂停";
         int len = dp(38 + int(msg.size()) * 15);
         rect(dc, dp(18), dp(18), len, dp(34), ink);
-        printText(dc, {dp(28), dp(18), dp(18) + len, dp(52)}, msg, fonts[2], paper);
+        printText(dc, {dp(28), dp(18), dp(18) + len, dp(52)}, msg, statusFont, paper);
     }
     EndPaint(h, &ps);
 }
@@ -442,33 +448,13 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         paint(h);
         return 0;
     case WM_SIZE:
-        if (openButton)
+        if (libraryPanel)
             layout();
         return 0;
     case WM_GETMINMAXINFO: {
         auto *p = (MINMAXINFO *)l;
         p->ptMinTrackSize = {dp(460), dp(420)};
         return 0;
-    }
-    case WM_DRAWITEM: {
-        auto *d = (DRAWITEMSTRUCT *)l;
-        if (d->CtlType != ODT_BUTTON)
-            break;
-        bool primary = d->hwndItem == openButton;
-        RECT r = d->rcItem;
-        bool pressed = d->itemState & ODS_SELECTED;
-        COLORREF bg = primary ? (pressed ? RGB(123, 43, 32) : accent) : (pressed ? RGB(219, 217, 206) : paper);
-        rect(d->hDC, 0, 0, r.right, r.bottom, primary ? bg : RGB(169, 171, 161));
-        rect(d->hDC, dp(1), dp(1), r.right - dp(2), r.bottom - dp(2), bg);
-        wchar_t text[60]{};
-        GetWindowTextW(d->hwndItem, text, 60);
-        printText(d->hDC, r, text, fonts[3], primary ? RGB(255, 253, 245) : ink,
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        if (d->itemState & ODS_FOCUS) {
-            InflateRect(&r, -dp(4), -dp(4));
-            DrawFocusRect(d->hDC, &r);
-        }
-        return TRUE;
     }
     case WM_ENTERMENULOOP:
     case WM_ENTERSIZEMOVE:
@@ -481,7 +467,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_COMMAND: {
         int id = LOWORD(w);
         if (id >= ActionBase && id < ActionBase + ActionCount) {
-            action(id - ActionBase);
+            runAction(static_cast<Action>(id - ActionBase));
             return 0;
         }
         if (id >= RecentBase && id < int(RecentBase + recent.size())) {
@@ -616,28 +602,22 @@ static bool intercept(const MSG &m) {
     int k = int(m.wParam);
     if (k <= 0 || k > 255)
         return false;
+    if (browsing && libraryTextKey(m))
+        return false;
     if (down) {
         int chord = k | (modifiers() << 8);
         for (int i = 0; i < ActionCount; ++i)
             if (i != Hide && bindings.actions[i] == chord) {
                 if (!(m.lParam & (1ll << 30)))
-                    action(i);
+                    runAction(static_cast<Action>(i));
                 return true;
             }
     }
-    if (runningGame && m.hwnd == mainWin) {
+    if (runningGame && !browsing && m.hwnd == mainWin) {
         keyboard(k, down);
         for (auto &p : bindings.keys)
             if (std::find(p.begin(), p.end(), k) != p.end())
                 return true;
-    }
-    if (!runningGame && down && k == VK_TAB) {
-        SetFocus(GetFocus() == openButton ? demoButton : openButton);
-        return true;
-    }
-    if (!runningGame && down && k == VK_RETURN && (m.hwnd == openButton || m.hwnd == demoButton)) {
-        SendMessageW(m.hwnd, BM_CLICK, 0, 0);
-        return true;
     }
     return false;
 }
@@ -674,12 +654,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     HDC screen = GetDC(nullptr);
     dpiScale = GetDeviceCaps(screen, LOGPIXELSX) / 96.;
     ReleaseDC(nullptr, screen);
-    int sizes[] = {39, 17, 13, 15};
-    for (int i = 0; i < 4; ++i)
-        fonts[i] = CreateFontW(-dp(sizes[i]), 0, 0, 0, (i == 0 || i == 3) ? FW_BOLD : FW_NORMAL, FALSE, FALSE,
-                               FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                               DEFAULT_PITCH, L"Microsoft YaHei UI");
-    INITCOMMONCONTROLSEX cc{sizeof(cc), ICC_STANDARD_CLASSES};
+    auto makeFont = [](int size, int weight) {
+        return CreateFontW(-dp(size), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                           CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
+    };
+    headingFont = makeFont(29, FW_BOLD);
+    statusFont = makeFont(13, FW_NORMAL);
+    INITCOMMONCONTROLSEX cc{sizeof(cc), ICC_STANDARD_CLASSES | ICC_LISTVIEW_CLASSES};
     InitCommonControlsEx(&cc);
     HICON icon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     WNDCLASSW cls{};
@@ -695,12 +676,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                               CW_USEDEFAULT, CW_USEDEFAULT, dp(770), dp(650), nullptr, nullptr, instance, nullptr);
     if (!mainWin)
         return 1;
-    auto button = [&](const wchar_t *s, Action a) {
-        return CreateWindowW(L"BUTTON", s, WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 1, 1, mainWin,
-                             (HMENU)(INT_PTR)(ActionBase + a), instance, nullptr);
-    };
-    openButton = button(L"打开游戏…", Open);
-    demoButton = button(L"试玩《拾星》", Demo);
+    HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (!createLibrary(headingFont, int(std::round(dpiScale * 96)))) {
+        report(L"无法创建游戏库窗口。");
+        DestroyWindow(mainWin);
+        if (SUCCEEDED(com))
+            CoUninitialize();
+        return 1;
+    }
+    scanLibrary();
     tray.cbSize = sizeof(tray);
     tray.hWnd = mainWin;
     tray.uID = 1;
@@ -715,6 +699,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     refresh();
     ShowWindow(mainWin, show);
     UpdateWindow(mainWin);
+    focusLibrary();
     if (!hot)
         report(L"全局隐藏快捷键已被其他程序占用。请打开“设置 → 键位设置”，为“隐藏 / 恢复”选择其他组合。");
     int argc = 0;
@@ -738,14 +723,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 done = true;
                 break;
             }
-            if (!intercept(m)) {
+            if (!intercept(m) && !(browsing && libraryNavigation(m))) {
                 TranslateMessage(&m);
                 DispatchMessageW(&m);
             }
         }
         if (done)
             break;
-        bool playing = runningGame && !paused && !hidden && !IsIconic(mainWin);
+        bool playing = runningGame && !browsing && !paused && !hidden && !IsIconic(mainWin);
         auto now = Clock::now();
         DWORD delay = INFINITE;
         if (playing) {
@@ -775,8 +760,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     }
     timeEndPeriod(1);
     finishEngine();
-    for (auto f : fonts)
-        DeleteObject(f);
+    if (SUCCEEDED(com))
+        CoUninitialize();
+    DeleteObject(headingFont);
+    DeleteObject(statusFont);
     if (single)
         CloseHandle(single);
     return 0;

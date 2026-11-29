@@ -6,10 +6,11 @@
 #include <cwchar>
 
 const wchar_t *const actionNames[] = {
-    L"打开游戏", L"试玩《拾星》", L"暂停 / 继续",  L"复位游戏", L"快速存档",
-    L"快速读档", L"上一个存档槽", L"下一个存档槽", L"切换全屏", L"整数倍缩放",
-    L"静音",     L"减小音量",     L"增大音量",     L"键位设置", L"隐藏 / 恢复（全局）",
-    L"退出程序", L"游戏减速",     L"游戏加速",     L"恢复原速", L"速度设置…"};
+    L"打开游戏", L"试玩《拾星》",    L"暂停 / 继续",   L"复位游戏", L"快速存档",
+    L"快速读档", L"上一个存档槽",    L"下一个存档槽",  L"切换全屏", L"整数倍缩放",
+    L"静音",     L"减小音量",        L"增大音量",      L"键位设置", L"隐藏 / 恢复（全局）",
+    L"退出程序", L"游戏减速",        L"游戏加速",      L"恢复原速", L"速度设置…",
+    L"游戏库",   L"选择游戏文件夹…", L"重新扫描游戏库"};
 const wchar_t *const gameNames[] = {
     L"上", L"下", L"左", L"右", L"A", L"B", L"选择（Select）", L"开始（Start）", L"A 连发", L"B 连发"};
 static const wchar_t *const padNames[] = {
@@ -18,7 +19,17 @@ static const wchar_t *const padNames[] = {
     L"RT",       L"左摇杆按下", L"右摇杆按下",  L"左摇杆 ↑",     L"左摇杆 ↓", L"左摇杆 ←", L"左摇杆 →",
     L"右摇杆 ↑", L"右摇杆 ↓",   L"右摇杆 ←",    L"右摇杆 →"};
 Bindings bindings;
-fs::path dataDir, programDir;
+fs::path dataDir, programDir, romFolder;
+bool includeSubfolders = false;
+wstring win32Path(const fs::path &path) {
+    const wstring &s = path.native();
+    if (s.size() < MAX_PATH - 1 || !path.is_absolute() || s.rfind(LR"(\\?\)", 0) == 0)
+        return s;
+    wstring absolute = path.lexically_normal().make_preferred().wstring();
+    if (absolute.rfind(LR"(\\)", 0) == 0)
+        return LR"(\\?\UNC\)" + absolute.substr(2);
+    return LR"(\\?\)" + absolute;
+}
 std::vector<wstring> recent;
 bool muted = false, integral = false;
 int volume = 80, slot = 1, hotID = 0;
@@ -56,7 +67,10 @@ Bindings defaults() {
                  VK_F3,
                  VK_F4,
                  VK_F1,
-                 0};
+                 0,
+                 ('L' | MOD_CONTROL << 8),
+                 0,
+                 ('R' | (MOD_CONTROL | MOD_SHIFT) << 8)};
     b.keys[0] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, 'X', 'Z', VK_TAB, VK_RETURN, 'C', 'V'};
     b.keys[1] = {'W', 'S', 'A', 'D', 'K', 'J', 'U', 'I', 'O', 'P'};
     b.pads[0] = {1, 2, 3, 4, 5, 7, 9, 10, 12, 11};
@@ -179,7 +193,7 @@ bool atomicWrite(const fs::path &path, const void *data, size_t size) {
     return ok;
 }
 bool readBytes(const fs::path &path, std::vector<unsigned char> &out, size_t limit) {
-    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+    HANDLE f = CreateFileW(win32Path(path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE)
         return false;
@@ -205,6 +219,10 @@ void readPrefs() {
     auto read = [&](const wchar_t *section, int i, int def) {
         return int(GetPrivateProfileIntW(section, std::to_wstring(i).c_str(), def, file.c_str()));
     };
+    std::vector<wchar_t> folder(32768);
+    GetPrivateProfileStringW(L"Library", L"Folder", L"", folder.data(), DWORD(folder.size()), file.c_str());
+    romFolder = folder.data();
+    includeSubfolders = GetPrivateProfileIntW(L"Library", L"Recursive", 0, file.c_str()) != 0;
     const Bindings factory = defaults();
     bindings = {};
     // Explicit entries, including cleared bindings, always take precedence over new defaults.
@@ -273,6 +291,8 @@ bool writePrefs() {
     section(L"Options", std::array<int, 6>{muted, integral, volume, slot, speedPercent, speedStep});
     section(L"Turbo1", turboHz[0]);
     section(L"Turbo2", turboHz[1]);
+    s += L"[Library]\r\nFolder=" + romFolder.wstring() + L"\r\nRecursive=" + (includeSubfolders ? L"1" : L"0") +
+         L"\r\n";
     s += L"[Recent]\r\n";
     for (size_t i = 0; i < recent.size(); ++i)
         s += std::to_wstring(i) + L"=" + recent[i] + L"\r\n";

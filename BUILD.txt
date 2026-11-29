@@ -1,4 +1,4 @@
-FangHe FC 0.2.0 — corresponding source
+FangHe FC 0.3.0 — corresponding source
 
 The host and original Star Trail demo are licensed under GNU GPL version 2.
 The embedded FCEUmm/libretro sources retain their original copyright and license

@@ -33,6 +33,9 @@ enum Action {
     Faster,
     NormalSpeed,
     SpeedOptions,
+    Library,
+    ChooseFolder,
+    Rescan,
     ActionCount
 };
 enum Control { Up, Down, Left, Right, ButtonA, ButtonB, Select, Start, TurboA, TurboB, ControlCount };
@@ -48,7 +51,9 @@ struct Bindings {
     std::array<std::array<int, ControlCount>, 2> keys{}, pads{};
 };
 extern Bindings bindings;
-extern fs::path dataDir, programDir;
+extern fs::path dataDir, programDir, romFolder;
+extern bool includeSubfolders;
+wstring win32Path(const fs::path &path);
 extern std::vector<wstring> recent;
 extern HWND mainWin;
 extern HINSTANCE appInstance;
