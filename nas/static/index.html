@@ -55,10 +55,14 @@
           <input
             id="search"
             type="search"
-            placeholder="搜索游戏文件名"
-            aria-label="搜索游戏文件名"
+            placeholder="搜索游戏或 ZIP 文件名"
+            aria-label="搜索游戏或 ZIP 文件名"
           /><label><input id="nested" type="checkbox" checked /> 包含子文件夹</label>
         </div>
+        <details id="zipNotices" hidden>
+          <summary id="zipSummary"></summary>
+          <ul id="zipIssues"></ul>
+        </details>
         <div class="games" id="games"></div>
       </section>
       <section id="player" hidden>

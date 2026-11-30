@@ -11,7 +11,7 @@ import sqlite3
 import stat
 import time
 from collections import deque
-from contextlib import closing
+from contextlib import closing, contextmanager
 from http import HTTPStatus
 from http.cookies import SimpleCookie, CookieError
 from pathlib import Path
@@ -20,6 +20,8 @@ from urllib.parse import unquote
 
 from waitress import serve
 
+from romzip import ROM_LIMIT, ZipProblem, index_zip, read_member
+
 BASE = Path(__file__).resolve().parent
 ROMS = Path(os.getenv("ROM_DIR", "/roms"))
 DEMO = Path(os.getenv("DEMO_FILE", str(BASE.parent / "demo" / "StarTrail.nes")))
@@ -27,7 +29,6 @@ DATA = Path(os.getenv("DATA_DIR", "/data"))
 PASSWORD = os.environ.get("FC_PASSWORD", "").encode()
 COOKIE_SECURE = os.getenv("FC_COOKIE_SECURE", "0") == "1"
 SESSION_TTL = 7 * 86400
-ROM_LIMIT = 64 * 1024 * 1024
 STATE_LIMIT = 8 * 1024 * 1024
 MUTATION_HEADER = "HTTP_X_FANGHE"
 sessions = {}
@@ -122,32 +123,75 @@ def login(env):
     return response(200, {"ok": True}, headers=[cookie(token, SESSION_TTL)])
 
 
+@contextmanager
+def rom_file(rel):
+    # Anchor both archives and loose files to the mounted folder.
+    folder = os.open(ROMS, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        for part in rel.parts[:-1]:
+            child = os.open(part, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY, dir_fd=folder)
+            os.close(folder)
+            folder = child
+        fd = os.open(rel.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+        with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise OSError("Not a regular file")
+            yield handle
+    finally:
+        os.close(folder)
+
+
 def scan():
     global library, lookup
-    games, files, skipped = [], {}, 0
+    games, files, skipped, notices = [], {}, 0, []
 
-    def add(rel, demo=False):
-        uid = "demo" if demo else hashlib.sha256(os.fsencode(str(rel))).hexdigest()
-        folder = "" if str(rel.parent) == "." else rel.parent.as_posix()
-        games.append(dict(id=uid, name=rel.name, folder=folder, demo=demo))
-        files[uid] = None if demo else rel
+    def add(rel, demo=False, member=None):
+        key = os.fsencode(rel)
+        name = rel.name
+        extra = {}
+        if member is not None:
+            key += f"\0{member.index}\0{member.crc}\0{member.raw_name}".encode()
+            name = member.name.rsplit("/", 1)[-1]
+            extra = {"archive": rel.name, "member": member.name}
+        uid = "demo" if demo else hashlib.sha256(key).hexdigest()
+        folder = "" if rel.parent == Path(".") else rel.parent.as_posix()
+        games.append(dict(id=uid, name=name, folder=folder, demo=demo, **extra))
+        files[uid] = (None if demo else rel, member)
 
-    if DEMO.is_file():
-        add(Path(DEMO.name), True)
     def on_error(error):
         nonlocal skipped
         if error.filename == str(ROMS):
             raise Problem(503, "无法读取游戏目录，请检查 /roms 挂载和读取权限。")
         skipped += 1
+
+    if DEMO.is_file():
+        add(Path(DEMO.name), True)
     for directory, dirs, names in os.walk(ROMS, onerror=on_error, followlinks=False):
         base = Path(directory)
         dirs[:] = [name for name in dirs if not (base / name).is_symlink()]
         for name in names:
             path = base / name
-            if name.lower().endswith(".nes") and not path.is_symlink() and path.is_file():
-                add(path.relative_to(ROMS))
-    games.sort(key=lambda g: (g["demo"], g["name"].casefold(), g["folder"].casefold()))
-    library = {"games": games, "skipped": skipped}
+            ext = path.suffix.lower()
+            if ext not in (".nes", ".zip") or path.is_symlink() or not path.is_file():
+                continue
+            rel = path.relative_to(ROMS)
+            if ext == ".nes":
+                add(rel)
+                continue
+            try:
+                with rom_file(rel) as handle:
+                    members, issues = index_zip(handle)
+                for member in members:
+                    add(rel, member=member)
+            except ZipProblem as error:
+                issues = [str(error)]
+            except OSError:
+                issues = ["无法读取，请检查权限或重新扫描。"]
+            if issues:
+                notices.append({"file": rel.as_posix(), "message": " ".join(issues)})
+    games.sort(key=lambda g: (g["demo"], g["name"].casefold(), g["folder"].casefold(),
+                              g.get("archive", "").casefold(), g.get("member", "").casefold()))
+    library = {"games": games, "skipped": skipped, "zipNotices": notices}
     lookup = files
 
 
@@ -157,28 +201,21 @@ def rom_bytes(uid):
             scan()
         if uid not in lookup:
             raise Problem(404, "游戏已移走，请重新扫描。")
-        rel = lookup[uid]
+        rel, member = lookup[uid]
     try:
         if rel is None:
             return DEMO.read_bytes()
-        # Anchor every component to the mount, including when a folder changes after a scan.
-        folder = os.open(ROMS, os.O_DIRECTORY | os.O_RDONLY)
-        try:
-            for part in rel.parts[:-1]:
-                child = os.open(part, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY, dir_fd=folder)
-                os.close(folder)
-                folder = child
-            fd = os.open(rel.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
-            with os.fdopen(fd, "rb") as handle:
-                info = os.fstat(fd)
-                if not stat.S_ISREG(info.st_mode) or not 16 <= info.st_size <= ROM_LIMIT:
-                    raise Problem(422, "请选择 64 MiB 以内的 NES 卡带文件。")
-                data = handle.read(ROM_LIMIT + 1)
-                if len(data) > ROM_LIMIT:
-                    raise Problem(413, "游戏文件过大。")
-                return data
-        finally:
-            os.close(folder)
+        with rom_file(rel) as handle:
+            if member is not None:
+                return read_member(handle, member)
+            if not 16 <= os.fstat(handle.fileno()).st_size <= ROM_LIMIT:
+                raise Problem(422, "请选择 64 MiB 以内的 NES 卡带文件。")
+            data = handle.read(ROM_LIMIT + 1)
+            if len(data) > ROM_LIMIT:
+                raise Problem(413, "游戏文件过大。")
+            return data
+    except ZipProblem as error:
+        raise Problem(422, str(error)) from error
     except OSError:
         raise Problem(404, "无法读取这张卡带，请检查权限或重新扫描。")
 

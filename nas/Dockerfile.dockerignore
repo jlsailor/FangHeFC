@@ -4,6 +4,7 @@
 !nas/vendor/
 !nas/vendor/*
 !nas/server.py
+!nas/romzip.py
 !nas/static/
 !nas/static/*
 !demo/

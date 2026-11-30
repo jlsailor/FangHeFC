@@ -238,6 +238,13 @@ h2 {
 .filters label {
   font-size: 0.9rem;
 }
+#zipNotices {
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+#zipNotices summary {
+  cursor: pointer;
+}
 .games {
   border-top: 2px solid var(--ink);
 }

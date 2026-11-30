@@ -86,7 +86,9 @@ async function api(path, method = 'GET', body, headers = {}) {
 function render() {
   const query = $('search').value.toLocaleLowerCase().trim();
   const matches = catalog.filter(
-    (g) => ($('nested').checked || !g.folder) && g.name.toLocaleLowerCase().includes(query),
+    (g) =>
+      ($('nested').checked || !g.folder) &&
+      [g.name, g.archive, g.member].some((part) => part && part.toLocaleLowerCase().includes(query)),
   );
   $('totals').textContent =
     '共 ' +
@@ -99,7 +101,9 @@ function render() {
   if (!matches.length) {
     const p = document.createElement('p');
     p.className = 'empty';
-    p.textContent = query ? '没有匹配的卡带。试试文件名中的其他文字。' : '当前目录没有 .nes 文件。';
+    p.textContent = query
+      ? '没有匹配的卡带。试试文件名中的其他文字。'
+      : '当前目录没有可玩的卡带。可以加入 .nes 文件或游戏 ZIP。';
     list.append(p);
   }
   const frag = document.createDocumentFragment();
@@ -108,12 +112,13 @@ function render() {
     row.className = 'game';
     const icon = document.createElement('span');
     icon.className = 'cart';
-    icon.textContent = 'FC';
+    icon.textContent = game.archive ? 'ZIP' : 'FC';
     const body = document.createElement('span'),
       name = document.createElement('strong'),
       folder = document.createElement('small');
     name.textContent = game.demo ? '拾星 · Star Trail' : game.name.replace(/\.nes$/i, '');
-    folder.textContent = game.demo ? '随附试玩卡带' : (game.folder || '根目录') + ' / ' + game.name;
+    const source = game.archive ? game.archive + ' › ' + game.member : game.name;
+    folder.textContent = game.demo ? '随附试玩卡带' : (game.folder || '根目录') + ' / ' + source;
     const arrow = document.createElement('span');
     arrow.className = 'play';
     arrow.textContent = '▶';
@@ -135,6 +140,16 @@ async function refresh(scan = false) {
   const result = await (await api(scan ? 'rescan' : 'games', scan ? 'POST' : 'GET')).json();
   catalog = result.games;
   skipped = result.skipped;
+  const notices = result.zipNotices || [];
+  $('zipNotices').hidden = !notices.length;
+  $('zipSummary').textContent = notices.length + ' 个 ZIP 有扫描提示';
+  $('zipIssues').replaceChildren(
+    ...notices.map(({ file, message }) => {
+      const row = document.createElement('li');
+      row.textContent = file + ' · ' + message;
+      return row;
+    }),
+  );
   render();
 }
 function syncStatus(text) {
