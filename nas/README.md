@@ -4,10 +4,10 @@
 
 ## 部署到飞牛
 
-**Intel / AMD 的 x86-64 飞牛可用离线包**。把包解压到 NAS 上单独的项目目录。在飞牛 Docker 的镜像管理中导入 `fanghefc-nas-amd64.tar.gz`。也可以进入项目目录执行以下命令。
+**Intel / AMD 的 x86-64 飞牛可用离线包**。把包解压到 NAS 上单独的项目目录。在飞牛 Docker 的镜像管理中导入 `fanghefc-nas-amd64.tar`。也可以进入项目目录执行以下命令。
 
 ```sh
-docker load -i fanghefc-nas-amd64.tar.gz
+docker load -i fanghefc-nas-amd64.tar
 ```
 
 **ARM64 或使用源码部署**。下载并解压完整仓库，以含 `compose.yaml` 的目录作为项目目录。首次构建需要能拉取支持本机架构的 `python:3.13-alpine` 镜像。WASM 核心和服务依赖已随仓库提供。
