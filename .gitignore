@@ -1,3 +1,7 @@
 /dist/
 *.o
 /core/fceumm_libretro.dll
+/.env
+/data/
+/roms/
+__pycache__/

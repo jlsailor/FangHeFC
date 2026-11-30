@@ -1,0 +1,13 @@
+**
+!nas/
+!nas/Dockerfile
+!nas/vendor/
+!nas/vendor/*
+!nas/server.py
+!nas/static/
+!nas/static/*
+!demo/
+!demo/StarTrail.nes
+!core/
+!core/Authors
+!LICENSE

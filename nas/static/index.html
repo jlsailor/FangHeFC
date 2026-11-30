@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#162e30" />
+    <meta name="color-scheme" content="light" />
+    <title>方盒 FC · 游戏库</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="topinner">
+        <div class="brand">
+          <span class="mark" aria-hidden="true"><i></i><b></b></span><strong>方盒 <em>FC</em></strong>
+        </div>
+        <nav id="nav" hidden>
+          <button id="navLib" class="plain">游戏库</button
+          ><button id="settings" class="plain">键位设置</button
+          ><button id="logout" class="plain">退出登录</button>
+        </nav>
+      </div>
+    </header>
+    <main>
+      <section id="gate" class="gate">
+        <div class="cover">
+          <img src="/startrail.png" alt="试玩卡带《拾星》的实机画面" /><span>随附卡带《拾星》</span>
+        </div>
+        <form id="login">
+          <h1>进入游戏库</h1>
+          <p>使用这台 NAS 的游戏访问密码登录。</p>
+          <label for="password">访问密码</label
+          ><input
+            id="password"
+            type="password"
+            autocomplete="current-password"
+            maxlength="256"
+            required
+          /><button class="primary" type="submit">进入游戏库 <span aria-hidden="true">→</span></button>
+          <p role="alert" id="loginMsg"></p>
+        </form>
+      </section>
+      <section id="library" hidden>
+        <div class="section-head">
+          <div>
+            <h1>游戏库</h1>
+            <p id="totals"></p>
+          </div>
+          <div>
+            <button id="resume" hidden>返回当前游戏</button> <button id="rescan">重新扫描</button>
+          </div>
+        </div>
+        <div class="filters">
+          <input
+            id="search"
+            type="search"
+            placeholder="搜索游戏文件名"
+            aria-label="搜索游戏文件名"
+          /><label><input id="nested" type="checkbox" checked /> 包含子文件夹</label>
+        </div>
+        <div class="games" id="games"></div>
+      </section>
+      <section id="player" hidden>
+        <div class="section-head">
+          <div>
+            <button class="back" id="back">← 游戏库</button>
+            <h1 id="gameName"></h1>
+          </div>
+          <button id="full">全屏</button>
+        </div>
+        <div class="station" id="station">
+          <div class="display">
+            <canvas id="screen" width="256" height="240" aria-label="FC 游戏画面"></canvas
+            ><button id="curtain" hidden>继续游戏</button>
+          </div>
+          <div class="touch" id="touch">
+            <div class="dpad">
+              <button data-key="up" aria-label="上">▲</button
+              ><button data-key="left" aria-label="左">◀</button
+              ><button data-key="right" aria-label="右">▶</button
+              ><button data-key="down" aria-label="下">▼</button>
+            </div>
+            <div class="systemkeys">
+              <button data-key="select">SELECT</button><button data-key="start">START</button>
+            </div>
+            <div class="fire">
+              <button data-key="turboB">B 连发</button><button data-key="turboA">A 连发</button
+              ><button data-key="b">B</button><button data-key="a">A</button>
+            </div>
+          </div>
+        </div>
+        <div class="toolbar">
+          <button id="pause">暂停</button><button id="mute">静音</button
+          ><label
+            >速度
+            <select id="speed" aria-label="游戏速度"></select></label
+          ><button id="hideGame">隐藏画面</button><button class="primary" id="save">同步存档</button
+          ><button id="load">读取 NAS 存档</button>
+        </div>
+        <div id="sync" role="status"></div>
+      </section>
+      <p id="message" role="status" aria-live="polite"></p>
+    </main>
+    <dialog id="prefs">
+      <div class="section-head">
+        <h2>键位设置</h2>
+        <button id="closePrefs">完成</button>
+      </div>
+      <label
+        >配置对象
+        <select id="group">
+          <option value="actions">功能快捷键</option>
+          <option value="p1">1P 键盘</option>
+          <option value="p2">2P 键盘</option>
+          <option value="pad1">1P 手柄</option>
+          <option value="pad2">2P 手柄</option>
+        </select></label
+      >
+      <div id="mapping"></div>
+      <label>A 连发 <input id="hzA" type="number" min="1" max="25" /> 次/秒</label>
+      <label>B 连发 <input id="hzB" type="number" min="1" max="25" /> 次/秒</label>
+      <p id="keyHint" role="status"></p>
+      <button id="defaults">恢复本组选项</button>
+    </dialog>
+    <section id="veil" hidden><button id="reveal">恢复画面</button></section>
+  </body>
+</html>

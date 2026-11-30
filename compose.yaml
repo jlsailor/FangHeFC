@@ -1,0 +1,32 @@
+services:
+  fanghe:
+    build:
+      context: .
+      dockerfile: nas/Dockerfile
+    image: fanghefc-nas:1.0
+    restart: unless-stopped
+    user: "${FC_UID:-1000}:${FC_GID:-1000}"
+    environment:
+      FC_PASSWORD: ${FC_PASSWORD:?请先在 .env 中设置访问密码}
+      FC_COOKIE_SECURE: ${FC_COOKIE_SECURE:-0}
+    ports:
+      - "${FC_BIND:-0.0.0.0}:${FC_PORT:-8787}:8080"
+    volumes:
+      - "${FC_ROM_DIR:-./roms}:/roms:ro"
+      - "${FC_DATA_DIR:-fanghe-data}:/data"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  fanghe-data:
