@@ -47,7 +47,7 @@ function setPause(flag) {
 }
 function setBusy(flag) {
   work = flag;
-  for (const id of ['rescan', 'back', 'save', 'load', 'logout', 'settings', 'navLib', 'resume'])
+  for (const id of ['rescan', 'back', 'reset', 'save', 'load', 'logout', 'settings', 'navLib', 'resume'])
     $(id).disabled = flag;
   $('login').querySelector('button').disabled = flag;
 }
@@ -312,6 +312,13 @@ function handle(action) {
       setPause(!paused);
       $('screen').focus();
       break;
+    case 'reset':
+      current.machine.x.reset();
+      current.dirty = true;
+      setPause(false);
+      syncStatus('游戏已复位 · 当前进度尚未同步');
+      $('screen').focus({ preventScroll: true });
+      break;
     case 'hide':
       hide();
       break;
@@ -354,7 +361,7 @@ $('speed').onchange = () => {
   setSpeed(Number($('speed').value));
   $('screen').focus();
 };
-for (const id of ['pause', 'mute', 'save', 'load', 'full']) $(id).onclick = () => handle(id);
+for (const id of ['pause', 'reset', 'mute', 'save', 'load', 'full']) $(id).onclick = () => handle(id);
 $('hideGame').onclick = $('reveal').onclick = () => handle('hide');
 $('curtain').onclick = () => handle('pause');
 $('screen').tabIndex = -1;
@@ -415,7 +422,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && view === 'player') setPause(true);
 });
 document.addEventListener('fullscreenchange', () => {
-  $('full').textContent = document.fullscreenElement ? '退出全屏' : '全屏';
+  const inStation = document.fullscreenElement === $('station');
+  $('full').textContent = inStation ? '退出全屏' : '全屏';
+  if (inStation) $('station').append($('reset'));
+  else $('pause').after($('reset'));
 });
 requestAnimationFrame(run);
 task(async () => {

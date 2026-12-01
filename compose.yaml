@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: nas/Dockerfile
-    image: fanghefc-nas:1.1
+    image: fanghefc-nas:1.2
     restart: unless-stopped
     user: "${FC_UID:-1000}:${FC_GID:-1000}"
     environment:

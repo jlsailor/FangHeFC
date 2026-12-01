@@ -13,6 +13,7 @@ const names = {
 const actionNames = {
   library: '游戏库',
   pause: '暂停',
+  reset: '复位游戏',
   save: '同步存档',
   load: '读取存档',
   slower: '减速',
@@ -38,6 +39,7 @@ const defaults = {
   actions: {
     library: 'Ctrl+KeyL',
     pause: 'F2',
+    reset: 'Shift+KeyR',
     save: 'F5',
     load: 'F8',
     slower: 'F3',
@@ -88,6 +90,10 @@ for (const [group, base] of Object.entries(defaults)) {
     const value = saved[group]?.[key];
     if (typeof value === typeof base[key]) bindings[group][key] = value;
   }
+}
+// Keep an existing custom action that already used the new default shortcut.
+if (saved.actions?.reset === undefined && Object.values(saved.actions || {}).includes(defaults.actions.reset)) {
+  bindings.actions.reset = '';
 }
 const rates = [0, 1].map((p) =>
   ['a', 'b'].map((_, i) => Math.max(1, Math.min(25, Number(saved.hz?.[p]?.[i]) || 10))),

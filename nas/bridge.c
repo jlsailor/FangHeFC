@@ -96,6 +96,9 @@ WEB(start) int start(const uint8_t *rom, size_t n) {
     retro_get_system_av_info(&av);
     return 1;
 }
+WEB(reset) void reset(void) {
+    retro_reset();
+}
 WEB(frame) void frame(uint16_t one, uint16_t two) {
     pads[0] = one;
     pads[1] = two;

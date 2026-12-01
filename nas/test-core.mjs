@@ -27,3 +27,25 @@ assert.deepEqual(pixels(second), pixels(first));
 assert.deepEqual(second.capture(), first.capture());
 assert.throws(() => second.restore(checkpoint.buffer.slice(1)));
 console.log('WebAssembly game, video, audio and deterministic checkpoint round trip passed.');
+
+// Compare the original ship area in Star Trail, away from its blinking star and HUD.
+const startingArea = (machine) => {
+  const frame = pixels(machine);
+  const width = machine.x.video_w();
+  const rows = [];
+  for (let y = 110; y < 132; y++) {
+    rows.push(frame.subarray((y * width + 108) * 4, (y * width + 128) * 4));
+  }
+  return Buffer.concat(rows);
+};
+const boot = await Cartridge.open(rom);
+tick(boot, 30, 0);
+const initialShip = startingArea(boot);
+tick(boot, 45, 1 << 7);
+assert.ok(!startingArea(boot).equals(initialShip), 'the ship moved away from its start position');
+new Uint8Array(boot.x.memory.buffer, boot.x.sram_ptr(), 2)[1] = 3; // Valid best score in battery RAM.
+boot.x.reset();
+tick(boot, 30, 0);
+assert.deepEqual(startingArea(boot), initialShip);
+assert.equal(new Uint8Array(boot.x.memory.buffer, boot.x.sram_ptr(), 2)[1], 3);
+console.log('RESET returns the ship to its starting position and preserves the battery-backed score.');
